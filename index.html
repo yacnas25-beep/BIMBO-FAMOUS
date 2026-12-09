@@ -133,8 +133,11 @@ body.open #drawer{transform:none}
 .empty{color:var(--grey);padding:24px 0}
 .df{padding:16px 20px;border-top:1px solid var(--line);display:grid;gap:10px}
 .tot{display:flex;justify-content:space-between;font-size:16px;font-weight:500}
-.cb{display:block;text-align:center;padding:13px;border:1px solid var(--ink);background:var(--ink);color:#fff}
-.cb.w{background:#fff;color:var(--ink)}
+.cb{display:block;width:100%;font:inherit;cursor:pointer;text-align:center;padding:13px;border:1px solid var(--ink);background:var(--ink);color:#fff}
+.cb:disabled{opacity:.4;cursor:not-allowed}
+.cmsg{margin:0;font-size:13px;line-height:1.4;color:var(--grey);text-align:center}
+.cmsg a{color:var(--ink);text-decoration:underline}
+.cnote{margin:0;font-size:12px;line-height:1.45;color:var(--grey)}
 
 @media (max-width:860px){
  .hero .bg{object-position:50% 40%}
@@ -209,15 +212,15 @@ body.open #drawer{transform:none}
  <div id="items"></div>
  <div class="df">
   <div class="tot"><span>Итого</span><span id="sum">0 ₽</span></div>
-  <a class="cb" id="tg" href="#" target="_blank" rel="noopener">заказать в telegram</a>
-  <a class="cb w" id="wa" href="#">заказать в whatsapp</a>
+  <p class="cnote">Сейчас оплачиваются только товары. Доставка: по Калининграду бесплатно, по России от 300 ₽ (стоимость уточнит менеджер, оплачивается отдельно), от 5000 ₽ бесплатно.</p>
+  <button type="button" class="cb" id="tg">заказать в telegram</button>
+  <p class="cmsg" id="cmsg" role="status" aria-live="polite"></p>
  </div>
 </aside>
 
 <script>
-// Бот для заказов (без @) и номер WhatsApp (только цифры)
-var TG_USER = "BIMBO_Famous_Bot";
-var WA_PHONE = "70000000000";
+// Идёт ли сейчас создание заказа (чтобы кнопку нельзя было нажать дважды)
+var ordering = false;
 
 var uid = 0;
 function lum(h){var n=parseInt(h.slice(1),16);return (0.299*(n>>16)+0.587*((n>>8)&255)+0.114*(n&255))/255}
@@ -361,14 +364,7 @@ function draw(){
    '<div class="qty"><button data-k="'+k+'" data-d="-1" aria-label="Меньше">−</button><span>'+c.q+'</span><button data-k="'+k+'" data-d="1" aria-label="Больше">+</button></div></div></div>';
  }).join("") : '<p class="empty">корзина пуста</p>';
  $("cnt").textContent = n; $("sum").textContent = fmt(sum);
- var msg = "Здравствуйте! Хочу заказать:\n" + cart.map(function(c,k){
-  var x = P.find(function(p){return p.id===c.id});
-  return (k+1)+". "+x.n+(x.sub?" ("+x.sub+")":"")+", размер "+c.s+" × "+c.q+" — "+fmt(x.p*c.q);
- }).join("\n") + "\nИтого: " + fmt(sum);
- var tg=$("tg"), wa=$("wa");
- tg.href = cart.length ? "https://t.me/"+TG_USER : "#";
- wa.href = cart.length ? "https://wa.me/"+WA_PHONE+"?text="+encodeURIComponent(msg) : "#";
- [tg,wa].forEach(function(a){a.style.opacity=cart.length?1:.4;a.style.pointerEvents=cart.length?"auto":"none"});
+ $("tg").disabled = !cart.length || ordering;
 }
 $("items").addEventListener("click", function(e){
  var b = e.target.closest("button[data-k]"); if(!b) return;
@@ -388,8 +384,32 @@ function setOpen(v){document.body.classList.toggle("open",v);$("drawer").setAttr
 $("open").onclick = function(){setOpen(true)};
 $("close").onclick = $("ov").onclick = function(){setOpen(false)};
 document.addEventListener("keydown", function(e){if(e.key==="Escape") setOpen(false)});
-document.querySelectorAll("[data-tg]").forEach(function(a){a.href="https://t.me/"+TG_USER});
-document.querySelectorAll("[data-wa]").forEach(function(a){a.href="https://wa.me/"+WA_PHONE});
+
+// Оформление заказа: корзина уходит на сервер, сервер проверяет цены и возвращает ссылку на бота
+$("tg").addEventListener("click", function(){
+ if(!cart.length || ordering) return;
+ ordering = true; draw();
+ var msg = $("cmsg"); msg.textContent = "Создаём заказ…";
+ fetch("/.netlify/functions/create-order", {
+  method: "POST",
+  headers: {"Content-Type": "application/json"},
+  body: JSON.stringify({cart: cart.map(function(c){return {id:c.id, s:c.s, q:c.q}})})
+ }).then(function(res){
+  return res.json().catch(function(){return {}}).then(function(data){return {ok:res.ok, data:data}});
+ }).then(function(r){
+  var url = r.data && r.data.telegramUrl;
+  if(!r.ok || !url || !/^https:\/\/t\.me\/BIMBO_Famous_Bot\?start=[a-f0-9]{20}$/.test(url)){
+   throw new Error((r.data && r.data.error) || "Не удалось создать заказ. Попробуйте ещё раз.");
+  }
+  msg.textContent = "Открываем Telegram… Если он не открылся, ";
+  var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "нажмите сюда";
+  msg.appendChild(a); msg.appendChild(document.createTextNode("."));
+  window.location.href = url;
+ }).catch(function(err){
+  var m = err && err.message;
+  msg.textContent = (m && m !== "Failed to fetch" && m !== "Load failed") ? m : "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.";
+ }).then(function(){ ordering = false; draw(); });
+});
 
 // Огромная надпись в подвале растягивается на всю ширину
 function fit(){
