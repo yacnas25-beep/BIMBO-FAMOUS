@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { createHash, randomUUID } from "node:crypto";
 
 // Каталог. Цены считаются ТОЛЬКО здесь, на сервере: суммы из браузера игнорируются.
 const PRODUCTS = {
@@ -54,12 +55,7 @@ async function allowOrder(request, context) {
     // Если адрес определить не удалось, ограничение не применяем (чтобы не задеть всех покупателей сразу).
     if (!ip) return true;
 
-    const bytes = new TextEncoder().encode(ip + ":bimbo");
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const hash = [...new Uint8Array(digest)]
-      .map(b => b.toString(16).padStart(2, "0"))
-      .join("")
-      .slice(0, 16);
+    const hash = createHash("sha256").update(ip + ":bimbo").digest("hex").slice(0, 16);
     const key = `${hash}-${new Date().toISOString().slice(0, 13)}`;
     const store = getStore({ name: "bimbo-ratelimit", consistency: "strong" });
     const count = Number(await store.get(key)) || 0;
@@ -146,7 +142,7 @@ export default async (request, context) => {
       return json({ error: "Слишком много заказов. Попробуйте чуть позже." }, 429);
     }
 
-    const orderId = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+    const orderId = randomUUID().replace(/-/g, "").slice(0, 20);
     const now = Date.now();
 
     const order = {
